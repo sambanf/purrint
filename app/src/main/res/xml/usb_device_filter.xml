@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Class 7 is the USB printer class. Vendor-specific (255) is deliberately absent even though
+  UsbPrinters accepts it: a filter that broad would launch this app for anything unrecognised plugged
+  into the phone. Those printers still work - they are picked and granted from Choose printer.
+-->
+<resources>
+    <usb-device class="7" />
+</resources>

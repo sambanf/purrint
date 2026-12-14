@@ -1,0 +1,31 @@
+<resources>
+    <!--
+      Material 3 draws a selected toggle button, a checked switch's thumb and the like from the
+      secondary and tertiary containers, not from colorPrimary. Left at their defaults those are a
+      purple-grey that has nothing to do with the teal, so every role that shows on screen is set.
+    -->
+    <style name="Theme.Purrint" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/primary</item>
+        <item name="colorOnPrimary">@color/on_primary</item>
+        <item name="colorPrimaryContainer">@color/primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/on_primary_container</item>
+        <item name="colorSecondary">@color/primary</item>
+        <item name="colorOnSecondary">@color/on_primary</item>
+        <item name="colorSecondaryContainer">@color/primary_container</item>
+        <item name="colorOnSecondaryContainer">@color/on_primary_container</item>
+        <item name="colorTertiary">@color/primary</item>
+        <item name="colorTertiaryContainer">@color/primary_container</item>
+        <item name="colorOnTertiaryContainer">@color/on_primary_container</item>
+    </style>
+
+    <style name="TextAppearance.Purrint.SectionLabel" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.08</item>
+    </style>
+
+    <style name="Widget.Purrint.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="contentPadding">16dp</item>
+    </style>
+</resources>

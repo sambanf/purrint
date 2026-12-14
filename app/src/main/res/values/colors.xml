@@ -1,0 +1,8 @@
+<resources>
+    <color name="primary">#1F6F66</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_container">#A7F2E6</color>
+    <color name="on_primary_container">#00201C</color>
+    <color name="paper">#FFFFFF</color>
+    <color name="ic_launcher_background">#FAE3D1</color>
+</resources>
