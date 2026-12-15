@@ -1,8 +1,8 @@
 <resources>
     <!--
       Material 3 draws a selected toggle button, a checked switch's thumb and the like from the
-      secondary and tertiary containers, not from colorPrimary. Left at their defaults those are a
-      purple-grey that has nothing to do with the teal, so every role that shows on screen is set.
+      secondary and tertiary containers, not from colorPrimary. Every visible role is mapped to
+      Purrint's warm coral and peach palette to match the white cat launcher icon.
     -->
     <style name="Theme.Purrint" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
@@ -16,6 +16,10 @@
         <item name="colorTertiary">@color/primary</item>
         <item name="colorTertiaryContainer">@color/primary_container</item>
         <item name="colorOnTertiaryContainer">@color/on_primary_container</item>
+        <item name="android:colorBackground">@color/surface</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface_container</item>
+        <item name="colorSurfaceContainerHighest">@color/surface_container_highest</item>
     </style>
 
     <style name="TextAppearance.Purrint.SectionLabel" parent="TextAppearance.Material3.LabelMedium">

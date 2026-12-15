@@ -1,6 +1,9 @@
 <resources>
-    <color name="primary">#7FD3C7</color>
-    <color name="on_primary">#003731</color>
-    <color name="primary_container">#005048</color>
-    <color name="on_primary_container">#A7F2E6</color>
+    <color name="primary">#FF9B85</color>
+    <color name="on_primary">#4A170D</color>
+    <color name="primary_container">#7A2E1E</color>
+    <color name="on_primary_container">#FFDAD0</color>
+    <color name="surface">#1A1513</color>
+    <color name="surface_container">#241E1B</color>
+    <color name="surface_container_highest">#2E2622</color>
 </resources>

@@ -1,8 +1,11 @@
 <resources>
-    <color name="primary">#1F6F66</color>
+    <color name="primary">#C85A44</color>
     <color name="on_primary">#FFFFFF</color>
-    <color name="primary_container">#A7F2E6</color>
-    <color name="on_primary_container">#00201C</color>
+    <color name="primary_container">#FADCD0</color>
+    <color name="on_primary_container">#3B140C</color>
+    <color name="surface">#FFFBF8</color>
+    <color name="surface_container">#FBF0E8</color>
+    <color name="surface_container_highest">#F5E5D9</color>
     <color name="paper">#FFFFFF</color>
     <color name="ic_launcher_background">#FAE3D1</color>
 </resources>
