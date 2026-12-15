@@ -134,8 +134,9 @@ private class HistoryAdapter(
             imageThumbnail.isVisible = thumbnail != null
             imageThumbnail.setImageBitmap(thumbnail)
 
-            textEntry.isVisible = entry.text.isNotEmpty()
-            textEntry.text = entry.text
+            val displayText = entry.text.ifEmpty { entry.qrText }
+            textEntry.isVisible = displayText.isNotEmpty()
+            textEntry.text = displayText
             textSummary.text = summary(entry)
             textPrintedAt.text = DateUtils.getRelativeDateTimeString(
                 root.context,
@@ -157,8 +158,15 @@ private class HistoryAdapter(
             if (entry.style.bold) add("Bold")
         }
         if (entry.image != null) {
-            add("Image ${entry.imageWidthPercent}%" + if (entry.dither) ", dithered" else "")
+            val extras = buildList {
+                if (entry.dither) add("dithered")
+                if (entry.imageRotation != 0) add("${entry.imageRotation}°")
+                if (entry.imageDarkness != 0) add(if (entry.imageDarkness > 0) "darker" else "lighter")
+            }
+            val suffix = if (extras.isEmpty()) "" else ", ${extras.joinToString(", ")}"
+            add("Image ${entry.imageWidthPercent}%$suffix")
         }
+        if (entry.qrText.isNotEmpty()) add("QR")
         if (entry.cut) add("Cut")
     }.ifEmpty { listOf("Plain text") }.joinToString(" · ")
 

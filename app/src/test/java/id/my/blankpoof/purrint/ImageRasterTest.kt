@@ -67,4 +67,24 @@ class ImageRasterTest {
             assertEquals(paper.dots, ImageRaster.widthFor(paper, 100))
         }
     }
+
+    @Test
+    fun `darkness shifts ink coverage darker or lighter in both modes`() {
+        val midGrey = 0xFF808080.toInt()
+        val size = 32
+        val px = IntArray(size * size) { midGrey }
+
+        // Threshold mode: mid-grey (128) becomes black when darkened (+16), white when lightened (-16).
+        val darkerThreshold = ImageRaster.monochrome(px, size, size, dither = false, darkness = 16)
+        val lighterThreshold = ImageRaster.monochrome(px, size, size, dither = false, darkness = -16)
+        assertTrue(darkerThreshold.all { it == black })
+        assertTrue(lighterThreshold.all { it == white })
+
+        // Dither mode: positive darkness puts more black dots on paper than negative darkness.
+        val darkerDither = ImageRaster.monochrome(px, size, size, dither = true, darkness = 48)
+        val lighterDither = ImageRaster.monochrome(px, size, size, dither = true, darkness = -48)
+        val darkCount = darkerDither.count { it == black }
+        val lightCount = lighterDither.count { it == black }
+        assertTrue("expected darker ($darkCount) > lighter ($lightCount)", darkCount > lightCount)
+    }
 }

@@ -1,6 +1,7 @@
 package id.my.blankpoof.purrint.print
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -27,14 +28,34 @@ object ImageRaster {
     }
 
     /**
+     * Rotates [source] clockwise by [degrees] (in 90-degree steps). Returns [source] unchanged when
+     * no rotation is needed.
+     */
+    fun rotate(source: Bitmap, degrees: Int): Bitmap {
+        val norm = ((degrees % 360) + 360) % 360
+        if (norm == 0) return source
+        val matrix = Matrix().apply { postRotate(norm.toFloat()) }
+        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+
+    /**
      * Scales [source] to [widthDots], preserving aspect ratio, and makes it one-bit.
      *
      * Downscaled by repeated halving before the final step. A single filtered scale from a phone
      * photo to 384 dots is bilinear across a 10x reduction, which samples a handful of source pixels
      * per dot and drops the rest - thin lines and text vanish. Halving averages all of them.
+     *
+     * [darkness] shifts the ink balance in `-64..64`: positive values print darker, negative lighter.
      */
-    fun prepare(source: Bitmap, widthDots: Int, dither: Boolean): Bitmap {
-        var current = source
+    fun prepare(
+        source: Bitmap,
+        widthDots: Int,
+        dither: Boolean,
+        darkness: Int = 0,
+        rotationDegrees: Int = 0,
+    ): Bitmap {
+        val oriented = rotate(source, rotationDegrees)
+        var current = oriented
         while (current.width / 2 >= widthDots) {
             val next = Bitmap.createScaledBitmap(
                 current, current.width / 2, max(1, current.height / 2), true,
@@ -50,7 +71,7 @@ object ImageRaster {
         scaled.getPixels(px, 0, widthDots, 0, 0, widthDots, height)
         if (scaled !== source) scaled.recycle()
 
-        val mono = monochrome(px, widthDots, height, dither)
+        val mono = monochrome(px, widthDots, height, dither, darkness)
         return Bitmap.createBitmap(mono, widthDots, height, Bitmap.Config.ARGB_8888)
     }
 
@@ -71,20 +92,31 @@ object ImageRaster {
     }
 
     /**
-     * Black and white pixels from [px], either thresholded at mid-grey or Floyd-Steinberg dithered.
+     * Black and white pixels from [px], either thresholded or Floyd-Steinberg dithered.
      *
      * Threshold is right for logos, text and line art: edges stay crisp. Dithering is right for
      * photographs, where a threshold turns every face into a silhouette.
+     *
+     * [darkness] adjusts the ink balance (`-64..64`): positive values make prints darker, negative
+     * values make prints lighter.
      */
-    fun monochrome(px: IntArray, width: Int, height: Int, dither: Boolean): IntArray {
+    fun monochrome(
+        px: IntArray,
+        width: Int,
+        height: Int,
+        dither: Boolean,
+        darkness: Int = 0,
+    ): IntArray {
         val out = IntArray(width * height)
+        val shift = darkness.coerceIn(-96, 96)
         if (!dither) {
-            for (i in px.indices) out[i] = if (luminance(px[i]) < 128) BLACK else WHITE
+            val threshold = (128 + shift).coerceIn(1, 254)
+            for (i in px.indices) out[i] = if (luminance(px[i]) < threshold) BLACK else WHITE
             return out
         }
 
         // Error-diffused over a float copy, so accumulated error is not clipped at every step.
-        val gray = FloatArray(width * height) { luminance(px[it]).toFloat() }
+        val gray = FloatArray(width * height) { (luminance(px[it]) - shift).coerceIn(0, 255).toFloat() }
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val i = y * width + x

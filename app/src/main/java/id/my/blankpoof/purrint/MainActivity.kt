@@ -23,6 +23,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import id.my.blankpoof.purrint.databinding.ActivityMainBinding
@@ -37,6 +38,7 @@ import id.my.blankpoof.purrint.print.PrinterConnection
 import id.my.blankpoof.purrint.print.PrinterPreferences
 import id.my.blankpoof.purrint.print.PrinterService
 import id.my.blankpoof.purrint.print.PrinterTestPage
+import id.my.blankpoof.purrint.print.QrCode
 import id.my.blankpoof.purrint.print.TextAlign
 import id.my.blankpoof.purrint.print.TextSize
 import id.my.blankpoof.purrint.print.TextStyle
@@ -58,6 +60,9 @@ import kotlin.math.roundToInt
 class MainViewModel : ViewModel() {
     var source: Bitmap? = null
     var prepared: Bitmap? = null
+    var rotationDegrees: Int = 0
+    var preparedQr: Bitmap? = null
+    var printerExpanded: Boolean? = null
 }
 
 class MainActivity : AppCompatActivity() {
@@ -68,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private val state: MainViewModel by viewModels()
 
     private var previewJob: Job? = null
+    private var qrPreviewJob: Job? = null
     private var busy = false
 
     /** What to do once Bluetooth permission comes back granted. */
@@ -128,9 +134,11 @@ class MainActivity : AppCompatActivity() {
         bindPrinterCard()
         bindImageCard()
         bindTextCard()
-        binding.buttonPrint.setOnClickListener { printContent() }
+        bindQrCard()
+        bindPrintBar()
 
         if (state.source != null) renderPreview()
+        if (!binding.editQr.text.isNullOrBlank()) renderQrPreview()
         if (savedInstanceState == null) handleShare(intent)
     }
 
@@ -166,6 +174,14 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- printer
 
     private fun bindPrinterCard() {
+        if (state.printerExpanded == null) {
+            state.printerExpanded = !prefs.hasPrinter
+        }
+        binding.buttonTogglePrinter.setOnClickListener {
+            setPrinterExpanded(!(state.printerExpanded ?: true))
+        }
+        applyPrinterExpanded()
+
         binding.toggleConnection.check(
             when (prefs.connection) {
                 PrinterConnection.BLUETOOTH -> binding.buttonBluetooth.id
@@ -190,16 +206,20 @@ class MainActivity : AppCompatActivity() {
             prefs.paperWidth =
                 if (id == binding.buttonPaper80.id) PaperWidth.MM_80 else PaperWidth.MM_58
             refreshColumns()
+            refreshPrinter()
             renderPreview()
+            renderQrPreview()
         }
 
         binding.buttonColumnsDown.setOnClickListener {
             prefs.columns -= 1
             refreshColumns()
+            refreshPrinter()
         }
         binding.buttonColumnsUp.setOnClickListener {
             prefs.columns += 1
             refreshColumns()
+            refreshPrinter()
         }
 
         binding.buttonChoosePrinter.setOnClickListener { withPrinterPermission(::choosePrinter) }
@@ -334,6 +354,19 @@ class MainActivity : AppCompatActivity() {
         }
         binding.textPrinterName.text = name
         binding.textPrinterStatus.text = status
+        binding.textPrinterSummary.text = "$name · ${prefs.paperWidth.label} · ${prefs.columns} cols"
+    }
+
+    private fun setPrinterExpanded(expanded: Boolean) {
+        state.printerExpanded = expanded
+        applyPrinterExpanded()
+    }
+
+    private fun applyPrinterExpanded() {
+        val expanded = state.printerExpanded ?: true
+        binding.groupPrinterDetails.isVisible = expanded
+        binding.textPrinterSummary.isVisible = !expanded
+        binding.buttonTogglePrinter.text = if (expanded) "Done" else "Change"
     }
 
     // ---------------------------------------------------------------- image
@@ -342,13 +375,22 @@ class MainActivity : AppCompatActivity() {
         binding.buttonPickImage.setOnClickListener {
             pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
+        binding.buttonRotateImage.setOnClickListener {
+            state.rotationDegrees = (state.rotationDegrees + 90) % 360
+            renderPreview()
+        }
         binding.buttonClearImage.setOnClickListener {
             previewJob?.cancel()
             state.source = null
             state.prepared = null
+            state.rotationDegrees = 0
+            binding.sliderImageDarkness.value = 0f
             renderPreview()
         }
         binding.sliderImageWidth.addOnChangeListener { _, _, fromUser ->
+            if (fromUser) renderPreview()
+        }
+        binding.sliderImageDarkness.addOnChangeListener { _, _, fromUser ->
             if (fromUser) renderPreview()
         }
         binding.switchDither.setOnCheckedChangeListener { _, _ -> renderPreview() }
@@ -362,6 +404,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             state.source = bitmap
+            state.rotationDegrees = 0
             renderPreview()
         }
     }
@@ -382,12 +425,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Re-rasterises the image for the current paper, width and dither, and shows the result. */
+    /** Re-rasterises the image for the current paper, width, tone, rotation and dither. */
     private fun renderPreview() {
         previewJob?.cancel()
         val source = state.source
         binding.imagePreview.isVisible = source != null
         binding.groupImageOptions.isVisible = source != null
+        binding.buttonRotateImage.isVisible = source != null
         binding.buttonClearImage.isVisible = source != null
         binding.buttonPickImage.text = if (source == null) "Pick image" else "Change image"
         if (source == null) {
@@ -398,12 +442,19 @@ class MainActivity : AppCompatActivity() {
         val paper = prefs.paperWidth
         val percent = binding.sliderImageWidth.value.toInt()
         val dots = ImageRaster.widthFor(paper, percent)
+        val darkness = binding.sliderImageDarkness.value.toInt()
+        val rotation = state.rotationDegrees
         val dither = binding.switchDither.isChecked
         binding.textImageWidth.text = "Width: $percent% ($dots dots)"
+        binding.textImageDarkness.text = when {
+            darkness > 0 -> "Tone: Darker (+$darkness)"
+            darkness < 0 -> "Tone: Lighter ($darkness)"
+            else -> "Tone: Normal"
+        }
 
         previewJob = lifecycleScope.launch {
             val (prepared, strip) = withContext(Dispatchers.Default) {
-                val mono = ImageRaster.prepare(source, dots, dither)
+                val mono = ImageRaster.prepare(source, dots, dither, darkness, rotation)
                 mono to ImageRaster.onPaper(mono, paper)
             }
             state.prepared = prepared
@@ -411,8 +462,9 @@ class MainActivity : AppCompatActivity() {
 
             val bytes = (prepared.width + 7) / 8 * prepared.height
             val seconds = ceil(bytes.toDouble() / PrinterService.IMAGE_BYTES_PER_SECOND).toInt()
+            val rotNote = if (rotation != 0) " · ${rotation}°" else ""
             binding.textImageEstimate.text =
-                "${prepared.width} × ${prepared.height} dots, about $seconds s to send"
+                "${prepared.width} × ${prepared.height} dots$rotNote, about $seconds s to send"
         }
     }
 
@@ -453,33 +505,129 @@ class MainActivity : AppCompatActivity() {
         binding.textColumns.text = "$columns characters per line"
     }
 
+    // ---------------------------------------------------------------- qr code
+
+    private fun bindQrCard() {
+        binding.toggleQrSize.check(binding.buttonQrMedium.id)
+        binding.editQr.doAfterTextChanged { renderQrPreview() }
+        binding.toggleQrSize.addOnButtonCheckedListener { _, _, checked ->
+            if (checked) renderQrPreview()
+        }
+    }
+
+    private fun qrWidthPercent(): Int = when (binding.toggleQrSize.checkedButtonId) {
+        binding.buttonQrSmall.id -> 50
+        binding.buttonQrLarge.id -> 90
+        else -> 70
+    }
+
+    private fun renderQrPreview() {
+        qrPreviewJob?.cancel()
+        val content = binding.editQr.text?.toString().orEmpty().trim()
+        binding.imageQrPreview.isVisible = content.isNotEmpty()
+        binding.toggleQrSize.isVisible = content.isNotEmpty()
+        if (content.isEmpty()) {
+            state.preparedQr = null
+            binding.imageQrPreview.setImageDrawable(null)
+            return
+        }
+
+        val paper = prefs.paperWidth
+        val maxDots = ImageRaster.widthFor(paper, qrWidthPercent())
+        qrPreviewJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val qr = QrCode.render(content, maxDots)
+                    qr to ImageRaster.onPaper(qr, paper)
+                }.getOrNull()
+            }
+            if (result == null) {
+                state.preparedQr = null
+                binding.imageQrPreview.setImageDrawable(null)
+                return@launch
+            }
+            val (qr, strip) = result
+            state.preparedQr = qr
+            binding.imageQrPreview.setImageBitmap(strip)
+        }
+    }
+
     // ---------------------------------------------------------------- print
+
+    private fun bindPrintBar() {
+        binding.toggleCopies.check(binding.buttonCopies1.id)
+        binding.buttonFeed.setOnClickListener { feedPaper() }
+        binding.buttonPrint.setOnClickListener { printContent() }
+    }
+
+    private fun selectedCopies(): Int = when (binding.toggleCopies.checkedButtonId) {
+        binding.buttonCopies2.id -> 2
+        binding.buttonCopies3.id -> 3
+        else -> 1
+    }
+
+    private fun feedPaper() {
+        if (!prefs.hasPrinter) {
+            setPrinterExpanded(true)
+            return toast("Choose a printer first")
+        }
+        withPrinterPermission {
+            runJob("Feeding paper…", "Paper fed") { printer.feedPaper() }
+        }
+    }
 
     private fun printContent() {
         val text = binding.editText.text?.toString().orEmpty().trimEnd()
-        if (text.isEmpty() && state.source == null) {
-            return toast("Add some text or an image first")
+        val qrText = binding.editQr.text?.toString().orEmpty().trim()
+        if (text.isEmpty() && state.source == null && qrText.isEmpty()) {
+            return toast("Add text, an image, or a QR code first")
         }
-        if (!prefs.hasPrinter) return toast("Choose a printer first")
+        if (!prefs.hasPrinter) {
+            setPrinterExpanded(true)
+            return toast("Choose a printer first")
+        }
 
         withPrinterPermission {
             val style = textStyle()
             val cut = binding.switchCut.isChecked
+            val copies = selectedCopies()
             val source = state.source
             val widthPercent = binding.sliderImageWidth.value.toInt()
+            val darkness = binding.sliderImageDarkness.value.toInt()
+            val rotation = state.rotationDegrees
             val dither = binding.switchDither.isChecked
-            runJob("Printing…", "Printed") {
-                // The preview may still be rasterising after a last-moment slider change.
+            val workingLabel = if (copies > 1) "Printing $copies copies…" else "Printing…"
+            val doneLabel = if (copies > 1) "Printed $copies copies" else "Printed"
+            runJob(workingLabel, doneLabel) {
+                // Previews may still be rasterising after a last-moment slider or text change.
                 previewJob?.join()
+                qrPreviewJob?.join()
                 val outcome = printer.print(
-                    PrintJob(image = state.prepared, text = text, style = style, cut = cut)
+                    PrintJob(
+                        image = state.prepared,
+                        text = text,
+                        style = style,
+                        qr = state.preparedQr,
+                        copies = copies,
+                        cut = cut,
+                    )
                 )
                 if (outcome is PrintOutcome.Success) {
                     // Saved only once it is known to have printed. The image write is off the main
                     // thread; a failure to save must not turn a good print into an error.
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            history.add(text, style, cut, source, widthPercent, dither)
+                            history.add(
+                                text = text,
+                                style = style,
+                                cut = cut,
+                                image = source,
+                                imageWidthPercent = widthPercent,
+                                dither = dither,
+                                imageDarkness = darkness,
+                                imageRotation = rotation,
+                                qrText = qrText,
+                            )
                         }
                     }
                 }
@@ -510,11 +658,19 @@ class MainActivity : AppCompatActivity() {
         binding.switchBold.isChecked = entry.style.bold
         binding.switchCut.isChecked = entry.cut
 
-        // Snapped onto the slider's own steps: a value between them makes Slider throw.
+        // Snapped onto the sliders' own steps: a value between them makes Slider throw.
         val slider = binding.sliderImageWidth
         val steps = ((entry.imageWidthPercent - slider.valueFrom) / slider.stepSize).roundToInt()
         slider.value = (slider.valueFrom + steps * slider.stepSize).coerceIn(slider.valueFrom, slider.valueTo)
+
+        val darkSlider = binding.sliderImageDarkness
+        val darkSteps = ((entry.imageDarkness - darkSlider.valueFrom) / darkSlider.stepSize).roundToInt()
+        darkSlider.value = (darkSlider.valueFrom + darkSteps * darkSlider.stepSize)
+            .coerceIn(darkSlider.valueFrom, darkSlider.valueTo)
+
         binding.switchDither.isChecked = entry.dither
+        state.rotationDegrees = entry.imageRotation
+        binding.editQr.setText(entry.qrText)
 
         previewJob?.cancel()
         if (entry.image == null) {
@@ -542,6 +698,7 @@ class MainActivity : AppCompatActivity() {
                 outcome is PrintOutcome.Unavailable ||
                 outcome is PrintOutcome.NoPrinterSelected
             ) {
+                setPrinterExpanded(true)
                 refreshPrinter()
             }
         }
@@ -553,6 +710,7 @@ class MainActivity : AppCompatActivity() {
         binding.textPrintStatus.isVisible = true
         binding.textPrintStatus.text = message
         binding.buttonPrint.isEnabled = !value
+        binding.buttonFeed.isEnabled = !value
         binding.buttonTestConnection.isEnabled = !value
         binding.buttonTestPage.isEnabled = !value
     }

@@ -45,12 +45,16 @@ sealed interface PrintOutcome {
         }
 }
 
-/** Everything one tap of Print sends: an optional image, then optional text. */
+/** Everything one tap of Print sends: an optional image, optional text, and optional QR code. */
 data class PrintJob(
     /** Already one-bit and at most the roll's width - see [ImageRaster.prepare]. */
     val image: Bitmap?,
     val text: String,
     val style: TextStyle = TextStyle(),
+    /** Optional one-bit QR code printed after the text - see [QrCode.render]. */
+    val qr: Bitmap? = null,
+    /** How many copies to print over the same connection. */
+    val copies: Int = 1,
     /** Blank lines after the content, so the last line clears the tear bar. */
     val feedLines: Int = 3,
     val cut: Boolean = false,
@@ -84,32 +88,57 @@ class PrinterService(
     }
 
     suspend fun print(job: PrintJob): PrintOutcome = withPrinter { session ->
+        val totalCopies = job.copies.coerceAtLeast(1)
+        repeat(totalCopies) { copyIndex ->
+            if (copyIndex == 0) {
+                session.initialize()
+            } else {
+                session.recoveryReset(IMAGE_RESET_SETTLE_MS)
+            }
+            session.write(EscPos.LEAD_IN)
+
+            if (job.image != null) {
+                session.write(EscPos.ALIGN_CENTER)
+                session.image(job.image)
+                session.write(EscPos.FEED_TWO_LINES)
+                session.flush()
+
+                // Clears whatever state the raster left the printer in before text is styled.
+                session.recoveryReset(IMAGE_RESET_SETTLE_MS)
+            }
+
+            if (job.text.isNotEmpty()) {
+                session.write(EscPos.style(job.style))
+                session.pause(HEADER_SETTLE_MS)
+                val columns = job.style.size.columnsOf(preferences.columns)
+                val bytes = PrintText.encode(PrintText.wrap(job.text, columns))
+                session.chunked(bytes, TEXT_CHUNK_BYTES, TEXT_CHUNK_DELAY_MS)
+                // Back to plain before feeding, or the feed lines are double height too.
+                session.write(EscPos.style(TextStyle()))
+            }
+
+            if (job.qr != null) {
+                if (job.text.isNotEmpty()) {
+                    session.write(EscPos.feed(1))
+                }
+                session.write(EscPos.ALIGN_CENTER)
+                session.image(job.qr)
+                session.write(EscPos.FEED_TWO_LINES)
+                session.flush()
+                session.recoveryReset(IMAGE_RESET_SETTLE_MS)
+            }
+
+            session.write(EscPos.feed(job.feedLines))
+            if (job.cut) session.write(EscPos.CUT)
+        }
+
+        session.finish()
+    }
+
+    /** Feeds [lines] blank lines so the user can tear cleanly on printers without an auto-cutter. */
+    suspend fun feedPaper(lines: Int = 4): PrintOutcome = withPrinter { session ->
         session.initialize()
-        session.write(EscPos.LEAD_IN)
-
-        if (job.image != null) {
-            session.write(EscPos.ALIGN_CENTER)
-            session.image(job.image)
-            session.write(EscPos.FEED_TWO_LINES)
-            session.flush()
-
-            // Clears whatever state the raster left the printer in before text is styled.
-            session.recoveryReset(IMAGE_RESET_SETTLE_MS)
-        }
-
-        if (job.text.isNotEmpty()) {
-            session.write(EscPos.style(job.style))
-            session.pause(HEADER_SETTLE_MS)
-            val columns = job.style.size.columnsOf(preferences.columns)
-            val bytes = PrintText.encode(PrintText.wrap(job.text, columns))
-            session.chunked(bytes, TEXT_CHUNK_BYTES, TEXT_CHUNK_DELAY_MS)
-            // Back to plain before feeding, or the feed lines are double height too.
-            session.write(EscPos.style(TextStyle()))
-        }
-
-        session.write(EscPos.feed(job.feedLines))
-        if (job.cut) session.write(EscPos.CUT)
-
+        session.write(EscPos.feed(lines.coerceIn(1, 20)))
         session.finish()
     }
 

@@ -25,12 +25,16 @@ data class HistoryEntry(
     val image: String? = null,
     val imageWidthPercent: Int = 100,
     val dither: Boolean = false,
+    val imageDarkness: Int = 0,
+    val imageRotation: Int = 0,
+    val qrText: String = "",
 ) {
     /** Whether reprinting [other] would put the same thing on paper; the time and id do not count. */
     fun sameContentAs(other: HistoryEntry): Boolean =
         text == other.text && style == other.style && cut == other.cut &&
             image == other.image && imageWidthPercent == other.imageWidthPercent &&
-            dither == other.dither
+            dither == other.dither && imageDarkness == other.imageDarkness &&
+            imageRotation == other.imageRotation && qrText == other.qrText
 }
 
 /**
@@ -72,6 +76,9 @@ class PrintHistory(context: Context) {
         image: Bitmap?,
         imageWidthPercent: Int,
         dither: Boolean,
+        imageDarkness: Int = 0,
+        imageRotation: Int = 0,
+        qrText: String = "",
         now: Long = System.currentTimeMillis(),
     ) {
         val entry = HistoryEntry(
@@ -83,6 +90,9 @@ class PrintHistory(context: Context) {
             image = image?.let(::storeImage),
             imageWidthPercent = imageWidthPercent,
             dither = dither,
+            imageDarkness = imageDarkness,
+            imageRotation = imageRotation,
+            qrText = qrText,
         )
         save(prepend(all(), entry))
     }
@@ -150,6 +160,9 @@ class PrintHistory(context: Context) {
         .put("image", entry.image ?: JSONObject.NULL)
         .put("imageWidth", entry.imageWidthPercent)
         .put("dither", entry.dither)
+        .put("imageDarkness", entry.imageDarkness)
+        .put("imageRotation", entry.imageRotation)
+        .put("qrText", entry.qrText)
 
     /** Every field but the text is optional, so entries saved before styles were recorded still load. */
     private fun fromJson(item: JSONObject) = HistoryEntry(
@@ -165,6 +178,9 @@ class PrintHistory(context: Context) {
         image = if (item.isNull("image")) null else item.optString("image").ifEmpty { null },
         imageWidthPercent = item.optInt("imageWidth", 100),
         dither = item.optBoolean("dither"),
+        imageDarkness = item.optInt("imageDarkness", 0),
+        imageRotation = item.optInt("imageRotation", 0),
+        qrText = item.optString("qrText", ""),
     )
 
     private inline fun <reified T : Enum<T>> enumOr(name: String, fallback: T): T =

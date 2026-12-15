@@ -15,14 +15,17 @@ the recovery reset between image and text, and one retry with a fresh connection
 
 ## Features
 
-- **Printer**: Bluetooth (paired devices) or USB, 58mm or 80mm paper, connection test and a test
-  page with a width ruler.
-- **Image**: pick from the gallery, set its width as a share of the roll, threshold (logos, text) or
-  Floyd-Steinberg dither (photos). The preview is the exact one-bit raster that will print.
-  Transparent PNGs print on white rather than as black blocks.
+- **Printer**: Bluetooth (paired devices) or USB, 58mm or 80mm paper, collapsible summary bar once set
+  up, connection test and a test page with a width ruler.
+- **Image**: pick from the gallery, set its width as a share of the roll, adjust Lighter ↔ Darker
+  tone, rotate 90°, threshold (logos, text) or Floyd-Steinberg dither (photos). The preview is the
+  exact one-bit raster that will print. Transparent PNGs print on white rather than as black blocks.
 - **Text**: left/center/right, bold, normal/tall/wide/large, CP437 encoding so accented letters print.
+- **QR Code**: paste any URL, Wi-Fi login, or payment link to print a crisp raster QR code with a
+  live one-bit preview (works even on printers with buggy native QR commands).
+- **Copies & Feed**: print 1×, 2×, or 3× copies in one tap, feed blank paper for clean tearing, and
+  optionally cut at the end (ignored by printers without a cutter).
 - **Share to print**: share text or an image from any app to Purrint.
-- Optional paper cut at the end (ignored by printers without a cutter).
 
 ## Build
 
@@ -39,7 +42,8 @@ Needs JDK 17+ (`JAVA_HOME`) and the Android SDK (`local.properties` → `sdk.dir
 | File | Role |
 | --- | --- |
 | `print/EscPos.kt` | Command bytes, text styles, banded raster encoder |
-| `print/ImageRaster.kt` | Scale, flatten alpha, threshold or dither to one bit |
+| `print/ImageRaster.kt` | Scale, rotate, flatten alpha, tone adjust, threshold or dither to one bit |
+| `print/QrCode.kt` | Integer-scaled one-bit QR code raster renderer |
 | `print/PrintText.kt` | CRLF line endings, CP437 encoding |
 | `print/PrinterService.kt` | Paced job sequencing, retry, permissions |
 | `print/PrinterTransport.kt`, `UsbPrinters.kt` | Bluetooth SPP and USB bulk transports |
